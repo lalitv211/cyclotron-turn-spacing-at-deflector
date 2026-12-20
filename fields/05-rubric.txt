@@ -1,0 +1,3 @@
+c1 (5 points, FINAL ANSWER): Gives the distance between the last two turns as 1.1 mm (two significant digits).
+c2 (3 points): Finds, by any valid method, that the protons fall behind the voltage a little more at each half turn because their time of revolution grows with their energy, and that at the deflector the crossings lag the peak of the voltage by between 43 and 47 degrees.
+c3 (2 points): Finds, by any valid method, that the last full turn adds between 24.5 and 26.5 keV to the energy of a proton.

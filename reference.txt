@@ -1,0 +1,213 @@
+Verification notes: distance between the last two turns in a fixed-frequency cyclotron with a uniform field
+
+1. What is here
+
+Section 1 gives the key from the closed form, which is reached by hand. Section 2 checks it by following a proton crossing by crossing, with no integral, and measures the distance between successive turns in three ways. Section 3 integrates the orbit itself step by step, with a gap of finite width that is made narrower and narrower. Section 4 gives the values of the cruder routes.
+
+Environment: Python 3.12.3. Every program below is complete as printed and was run exactly as shown.
+
+2. Key: closed form
+===================
+
+Command (run inside verification/): python3 key_closed_form.py
+
+----- key_closed_form.py -----
+# Fixed-frequency cyclotron with a uniform field: distance between the last two turns at the deflector.
+# The oscillator keeps the frequency q B / (2 pi m). A proton of kinetic energy T takes (1 + T / m c^2) times longer
+# over each half turn than the oscillator takes over half a period, so it reaches the gap later and later.
+# With n the number of gap crossings and phi the lag behind the peak of the voltage:
+#   d phi / d n = pi T / (m c^2),   d T / d n = q V cos(phi)
+# so cos(phi) d phi = pi T dT / (q V m c^2), and with phi = 0 at the start
+#   sin(phi) = pi T^2 / (2 q V m c^2).
+# One turn at the end adds 2 q V cos(phi), and the radius grows as dr / r = dp / p.
+import math
+mc2 = 938.272            # proton rest energy, MeV
+c = 299.792458           # p c in MeV for 1 T m of B r, per unit charge
+B, R, V = 1.00, 0.240, 0.0180   # T, m, MeV gained at the peak in one crossing
+pc = c * B * R
+T = math.sqrt(pc * pc + mc2 * mc2) - mc2
+print("p c at the deflector = %.3f MeV, kinetic energy T = %.4f MeV, T / m c^2 = %.5f" % (pc, T, T / mc2))
+print("extra time per half turn at the end, as phase: pi T / m c^2 = %.5f rad (%.3f degrees)" % (math.pi * T / mc2, math.degrees(math.pi * T / mc2)))
+s = math.pi * T * T / (2 * V * mc2)
+phi = math.asin(s)
+print("sin(phi) = pi T^2 / (2 q V m c^2) = %.4f, phi = %.2f degrees, cos(phi) = %.4f" % (s, math.degrees(phi), math.cos(phi)))
+gain = 2 * V * math.cos(phi)
+print("energy added in the last turn = %.2f keV (36.00 keV with every crossing at the peak)" % (gain * 1e3))
+dr_simple = R * gain / (2 * T)
+dr = R * gain * (T + mc2) / (T * T + 2 * T * mc2)
+print("distance between the last two turns: R dT / (2 T) = %.4f mm; with dr / r = dp / p exactly = %.4f mm" % (dr_simple * 1e3, dr * 1e3))
+print("key, two significant digits: %.2g mm" % (dr * 1e3))
+----- end of key_closed_form.py -----
+
+----- output -----
+p c at the deflector = 71.950 MeV, kinetic energy T = 2.7547 MeV, T / m c^2 = 0.00294
+extra time per half turn at the end, as phase: pi T / m c^2 = 0.00922 rad (0.528 degrees)
+sin(phi) = pi T^2 / (2 q V m c^2) = 0.7058, phi = 44.89 degrees, cos(phi) = 0.7085
+energy added in the last turn = 25.50 keV (36.00 keV with every crossing at the peak)
+distance between the last two turns: R dT / (2 T) = 1.1110 mm; with dr / r = dp / p exactly = 1.1127 mm
+key, two significant digits: 1.1 mm
+----- end of output -----
+
+3. Independent check: count crossing by crossing
+================================================
+
+Command (run inside verification/): python3 check_turn_by_turn.py
+
+----- check_turn_by_turn.py -----
+# Independent check by counting. No integral is used. The proton is followed crossing by crossing.
+# At each crossing of the gap it gains q V cos(w t), with t the time of that crossing and w = q B / m the angular
+# frequency of the oscillator. It then moves on a half circle of radius p / (q B), which takes pi gamma m / (q B).
+# The crossing points on the gap line are followed too, so that the distance between successive turns is measured
+# on the sketch itself: along the gap line, and at the outermost point of the half circles inside one dee.
+import math
+mc2 = 938.272; c = 299.792458
+B, R, V = 1.00, 0.240, 0.0180
+def follow(first_gain=1.0):
+    T = 0.0; wt = 0.0                     # w t at the crossing, counted from a peak of the voltage
+    y = 0.0; side = 1                     # crossing point on the gap line; which dee the next half circle lies in
+    radii = []; outer = []; cross = []; gains = []
+    k = 0
+    while True:
+        phase = wt - math.pi * k          # the voltage reverses every half period, and so does the direction of crossing
+        g = V * math.cos(phase) * (first_gain if k == 0 else 1.0)
+        T += g; k += 1; gains.append(g)
+        pc = math.sqrt(T * T + 2 * T * mc2); r = pc / (c * B)
+        radii.append(r)
+        outer.append(r)                   # the half circle has its centre on the gap line, so its outermost point is r from that line
+        y_new = y - 2 * r * side; cross.append(y_new); y = y_new; side = -side
+        if r >= R:
+            return k, T, phase, radii, cross, gains
+        wt += math.pi * (1 + T / mc2)     # time of the half turn, in units of 1 / w
+for label, fg in (("first crossing gives the full q V", 1.0), ("first crossing gives half of q V", 0.5)):
+    k, T, phase, radii, cross, gains = follow(fg)
+    print(label)
+    print("  crossings made: %d (%.1f turns), kinetic energy at the end %.4f MeV, lag at the last crossing %.2f degrees" % (k, k / 2, T, math.degrees(phase)))
+    print("  energy added by the last two crossings: %.2f keV" % ((gains[-1] + gains[-2]) * 1e3))
+    print("  distance between the last two turns, outermost points in the dee: %.4f mm" % ((radii[-1] - radii[-3]) * 1e3))
+    print("  the same one half turn earlier: %.4f mm" % ((radii[-2] - radii[-4]) * 1e3))
+    print("  the same measured along the gap line: %.4f mm" % (abs(cross[-1] - cross[-3]) * 1e3))
+print("every value rounds to 1.1 mm")
+# the same count with every crossing forced to the peak (the oscillator kept in step): the tempting value
+T = 0.0; radii = []
+while True:
+    T += V; pc = math.sqrt(T * T + 2 * T * mc2); r = pc / (c * B); radii.append(r)
+    if r >= R: break
+print("with every crossing at the peak: %d crossings, distance between the last two turns %.4f mm" % (len(radii), (radii[-1] - radii[-3]) * 1e3))
+----- end of check_turn_by_turn.py -----
+
+----- output -----
+first crossing gives the full q V
+  crossings made: 163 (81.5 turns), kinetic energy at the end 2.7555 MeV, lag at the last crossing 44.66 degrees
+  energy added by the last two crossings: 25.72 keV
+  distance between the last two turns, outermost points in the dee: 1.1246 mm
+  the same one half turn earlier: 1.1373 mm
+  the same measured along the gap line: 1.1183 mm
+first crossing gives half of q V
+  crossings made: 164 (82.0 turns), kinetic energy at the end 2.7618 MeV, lag at the last crossing 44.92 degrees
+  energy added by the last two crossings: 25.61 keV
+  distance between the last two turns, outermost points in the dee: 1.1183 mm
+  the same one half turn earlier: 1.1310 mm
+  the same measured along the gap line: 1.1119 mm
+every value rounds to 1.1 mm
+with every crossing at the peak: 154 crossings, distance between the last two turns 1.5707 mm
+----- end of output -----
+
+4. Second check: the orbit integrated step by step
+==================================================
+
+Command (run inside verification/): python3 check_orbit_integration.py
+
+----- check_orbit_integration.py -----
+# Third check: the orbit itself, integrated step by step, with a gap of finite width that is then made narrower.
+# Relativistic motion of a proton in a uniform field B along z. Between x = -g/2 and x = +g/2 there is the field
+# E_x = (V0 / g) cos(w t) of the dees, with w = q B / m. The proton starts in the middle of the gap with very little
+# energy, at the moment when the voltage is at its peak. Units: lengths in c / w, times in 1 / w, momenta in m c.
+# In these units the half turn of a slow proton takes pi. The step is made 400 times finer near the gap, so that the
+# crossing of the gap is resolved at every energy.
+import math
+mc2 = 938.272; c = 299.792458
+B, R, V0 = 1.00, 0.240, 0.0180
+L = mc2 / (c * B)                 # c / w in metres
+Rn = R / L
+def run(gap_mm):
+    g = gap_mm * 1e-3 / L
+    eps = V0 / mc2 / g            # q E / (m c w) inside the gap
+    dt_far = 2 * math.pi / 3000; dt_near = dt_far / 400
+    def f(s, tt):
+        xx, yy, uxx, uyy = s
+        gam = math.sqrt(1 + uxx * uxx + uyy * uyy)
+        ex = eps * math.cos(tt) if abs(xx) < g / 2 else 0.0
+        return (uxx / gam, uyy / gam, ex + uyy / gam, -uxx / gam)
+    s = (0.0, 0.0, 1.0e-5, 0.0); t = 0.0
+    right = []; prev_ux = s[2]
+    while True:
+        v = math.hypot(s[2], s[3])            # speed in units of c, near enough
+        dt = dt_near if abs(s[0]) < g / 2 + 2 * v * dt_far else dt_far
+        k1 = f(s, t)
+        k2 = f(tuple(s[i] + 0.5 * dt * k1[i] for i in range(4)), t + 0.5 * dt)
+        k3 = f(tuple(s[i] + 0.5 * dt * k2[i] for i in range(4)), t + 0.5 * dt)
+        k4 = f(tuple(s[i] + dt * k3[i] for i in range(4)), t + dt)
+        s = tuple(s[i] + dt * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) / 6 for i in range(4)); t += dt
+        if prev_ux > 0 and s[2] <= 0 and s[0] > 0:      # outermost point in the dee at x > 0
+            p = math.hypot(s[2], s[3]); right.append((s[0], p))
+            if p >= Rn: break
+        prev_ux = s[2]
+    xs = [a[0] * L * 1e3 for a in right]
+    Tl = (math.sqrt(1 + right[-1][1] ** 2) - 1) * mc2; Tp = (math.sqrt(1 + right[-2][1] ** 2) - 1) * mc2
+    print("gap %.2f mm: %d turns, last turn adds %.2f keV, distance between the last two turns %.4f mm (one turn earlier %.4f mm)"
+          % (gap_mm, len(right), (Tl - Tp) * 1e3, xs[-1] - xs[-2], xs[-2] - xs[-3]))
+for gap in (1.0, 0.3, 0.1):
+    run(gap)
+print("closed form for a very narrow gap: last turn adds 25.50 keV, distance 1.11 mm; every crossing at the peak would give 36.00 keV and 1.57 mm")
+----- end of check_orbit_integration.py -----
+
+----- output -----
+gap 1.00 mm: 84 turns, last turn adds 24.18 keV, distance between the last two turns 1.0531 mm (one turn earlier 1.0789 mm)
+gap 0.30 mm: 83 turns, last turn adds 25.17 keV, distance between the last two turns 1.0980 mm (one turn earlier 1.1246 mm)
+gap 0.10 mm: 83 turns, last turn adds 25.33 keV, distance between the last two turns 1.1041 mm (one turn earlier 1.1315 mm)
+closed form for a very narrow gap: last turn adds 25.50 keV, distance 1.11 mm; every crossing at the peak would give 36.00 keV and 1.57 mm
+----- end of output -----
+
+5. The values of cruder routes
+==============================
+
+Command (run inside verification/): python3 wrong_routes.py
+
+----- wrong_routes.py -----
+# Values that cruder routes give, for the list of wrong answers. Each is computed, none is the key.
+import math
+mc2 = 938.272; c = 299.792458; e = 1.602176634e-19; mp = 1.67262192e-27
+B, R, V = 1.00, 0.240, 0.0180
+pc = c * B * R
+T = math.sqrt(pc * pc + mc2 * mc2) - mc2
+Tn = pc * pc / (2 * mc2)
+print("non-relativistic energy at the deflector (q B R)^2 / 2m = %.4f MeV" % Tn)
+print("A. every crossing at the peak, one turn adds 2 q V: R q V / T = %.3f mm" % (R * V / Tn * 1e3))
+print("B. the same, but one crossing apart (half a turn): %.3f mm" % (R * V / (2 * Tn) * 1e3))
+s = math.pi * T * T / (2 * V * mc2)
+print("C. the right lag, but half a turn apart: %.3f mm" % (R * V * math.sqrt(1 - s * s) / (2 * T) * 1e3))
+s2 = s / 2
+print("D. lag counted once per turn, not once per half turn: sin = %.4f, distance %.3f mm" % (s2, R * 2 * V * math.sqrt(1 - s2 * s2) / (2 * T) * 1e3))
+phi_lin = math.pi * T * T / (2 * V * mc2)
+print("E. lag summed with every crossing still giving q V (phi = pi T^2 / 2 q V m c^2 = %.4f rad): distance %.3f mm" % (phi_lin, R * 2 * V * math.cos(phi_lin) / (2 * T) * 1e3))
+phi_last = math.pi * T / mc2
+print("F. only the lag of the last half turn counted (%.3f degrees): distance %.3f mm" % (math.degrees(phi_last), R * 2 * V * math.cos(phi_last) / (2 * T) * 1e3))
+s3 = 2 * s
+print("G. lag counted twice per half turn: sin = %.3f, larger than 1, so no value" % s3)
+print("H. gain per crossing taken as the mean of the cosine over a half cycle, 2/pi of q V: %.3f mm" % (R * 2 * V * (2 / math.pi) / (2 * Tn) * 1e3))
+print("key for comparison: %.3f mm" % (R * 2 * V * math.sqrt(1 - s * s) / (2 * T) * 1e3))
+----- end of wrong_routes.py -----
+
+----- output -----
+non-relativistic energy at the deflector (q B R)^2 / 2m = 2.7587 MeV
+A. every crossing at the peak, one turn adds 2 q V: R q V / T = 1.566 mm
+B. the same, but one crossing apart (half a turn): 0.783 mm
+C. the right lag, but half a turn apart: 0.556 mm
+D. lag counted once per turn, not once per half turn: sin = 0.3529, distance 1.467 mm
+E. lag summed with every crossing still giving q V (phi = pi T^2 / 2 q V m c^2 = 0.7058 rad): distance 1.194 mm
+F. only the lag of the last half turn counted (0.528 degrees): distance 1.568 mm
+G. lag counted twice per half turn: sin = 1.412, larger than 1, so no value
+H. gain per crossing taken as the mean of the cosine over a half cycle, 2/pi of q V: 0.997 mm
+key for comparison: 1.111 mm
+----- end of output -----
+
